@@ -1,18 +1,21 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { formatHc, todayAR } from "@/lib/format";
+import { estadoRabia, formatHc, todayAR } from "@/lib/format";
 import type {
   Consulta,
   ConsultaInput,
   HistoriaInput,
+  Informe,
   OtraFicha,
   Paciente,
   PacienteInput,
+  CitaAntirrabica,
   PacienteListItem,
   Stats,
   Tutor,
   TutorNuevo,
 } from "@/lib/types";
+import { MOTIVOS } from "@/lib/constants";
 
 type StoredPaciente = Omit<Paciente, "tutor"> & {
   tutorId: string;
@@ -293,6 +296,8 @@ function visita(
     pacienteId,
     fecha,
     createdAt: `${fecha}T12:00:00.000Z`,
+    corregidaEn: null,
+    correccion: null,
     ...data,
   };
 }
@@ -367,6 +372,8 @@ export function getStats() {
     return {
       total: store.pacientes.length,
       sinAntirrabica: store.pacientes.filter((item) => !item.antirrabica).length,
+      vencidas: store.pacientes.filter((item) => estadoRabia(item.antirrabica, item.antirrabicaFecha) === "vencida")
+        .length,
       hoy: store.pacientes.filter((item) =>
         store.consultas.some((consulta) => consulta.pacienteId === item.id && consulta.fecha === hoy),
       ).length,
@@ -374,11 +381,62 @@ export function getStats() {
   });
 }
 
-export function listPacientes(filters: { q?: string; especie?: string; antirrabica?: string }) {
+export function getInforme() {
+  return withStore(false, (store): Informe => {
+    const hoy = todayAR();
+    const mes = hoy.slice(0, 7);
+    const anio = hoy.slice(0, 4);
+    const pacientes = store.pacientes;
+    return {
+      pacientes: pacientes.length,
+      caninos: pacientes.filter((item) => item.especie === "canino").length,
+      felinos: pacientes.filter((item) => item.especie === "felino").length,
+      machos: pacientes.filter((item) => item.sexo === "macho").length,
+      hembras: pacientes.filter((item) => item.sexo === "hembra").length,
+      castrados: pacientes.filter((item) => item.estadoReproductivo === "castrado").length,
+      enteros: pacientes.filter((item) => item.estadoReproductivo === "entero").length,
+      reproDesconocido: pacientes.filter((item) => item.estadoReproductivo === "desconocido").length,
+      conAntirrabica: pacientes.filter((item) => item.antirrabica).length,
+      sinAntirrabica: pacientes.filter((item) => !item.antirrabica).length,
+      antirrabicaVencida: pacientes.filter((item) => estadoRabia(item.antirrabica, item.antirrabicaFecha) === "vencida")
+        .length,
+      antirrabicaSinFecha: pacientes.filter((item) => estadoRabia(item.antirrabica, item.antirrabicaFecha) === "sin-fecha")
+        .length,
+      conAntiparasitarioInterno: pacientes.filter((item) => item.antiparasitarioInterno).length,
+      conAntiparasitarioExterno: pacientes.filter((item) => item.antiparasitarioExterno).length,
+      sinNombre: pacientes.filter((item) => !item.nombre.trim()).length,
+      tutores: store.tutores.length,
+      atenciones: store.consultas.length,
+      atencionesHoy: store.consultas.filter((item) => item.fecha === hoy).length,
+      atencionesMes: store.consultas.filter((item) => item.fecha.startsWith(mes)).length,
+      atencionesAnio: store.consultas.filter((item) => item.fecha.startsWith(anio)).length,
+      motivos: [
+        ...MOTIVOS.map((motivo) => ({
+          etiqueta: motivo,
+          cantidad: store.consultas.filter((item) => item.motivo === motivo).length,
+        })),
+        ...[...new Set(store.consultas.map((item) => item.motivo))]
+          .filter((motivo) => !MOTIVOS.includes(motivo as (typeof MOTIVOS)[number]))
+          .map((motivo) => ({
+            etiqueta: motivo,
+            cantidad: store.consultas.filter((item) => item.motivo === motivo).length,
+          })),
+      ],
+    };
+  });
+}
+
+export function listPacientes(filters: { q?: string; especie?: string; antirrabica?: string; completo?: boolean }) {
   return withStore(false, (store) => {
     const query = filters.q?.trim() ?? "";
     const especie = filters.especie === "canino" || filters.especie === "felino" ? filters.especie : null;
-    const rabies = filters.antirrabica === "si" || filters.antirrabica === "no" ? filters.antirrabica : null;
+    const rabies =
+      filters.antirrabica === "si" ||
+      filters.antirrabica === "no" ||
+      filters.antirrabica === "vencida" ||
+      filters.antirrabica === "citar"
+        ? filters.antirrabica
+        : null;
     const items = store.pacientes
       .map((paciente) => {
         const tutor = tutorOf(store, paciente.tutorId);
@@ -395,6 +453,7 @@ export function listPacientes(filters: { q?: string; especie?: string; antirrabi
             edadCantidad: paciente.edadCantidad,
             edadUnidad: paciente.edadUnidad,
             antirrabica: paciente.antirrabica,
+            antirrabicaFecha: paciente.antirrabicaFecha,
             tutorNombre: tutor.nombre,
             contacto: tutor.contacto,
             domicilio: tutor.domicilio,
@@ -406,14 +465,18 @@ export function listPacientes(filters: { q?: string; especie?: string; antirrabi
       })
       .filter(({ paciente, tutor }) => {
         if (especie && paciente.especie !== especie) return false;
-        if (rabies === "si" && !paciente.antirrabica) return false;
+        const rabia = estadoRabia(paciente.antirrabica, paciente.antirrabicaFecha);
+        if (rabies === "si" && rabia !== "al-dia") return false;
         if (rabies === "no" && paciente.antirrabica) return false;
+        if (rabies === "vencida" && rabia !== "vencida") return false;
+        if (rabies === "citar" && rabia === "al-dia") return false;
         if (query && !matchesPaciente(paciente, tutor, query)) return false;
         return true;
       })
       .sort((a, b) => b.paciente.numeroHc - a.paciente.numeroHc)
       .map(({ item }) => item);
 
+    if (filters.completo) return { items, truncated: false };
     return { items: items.slice(0, 80), truncated: items.length > 80 };
   });
 }
@@ -442,7 +505,11 @@ export function getFicha(id: string) {
     const consultas = store.consultas
       .filter((item) => item.pacienteId === id)
       .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.createdAt.localeCompare(a.createdAt))
-      .map(({ pacienteId: _pacienteId, createdAt: _createdAt, ...consulta }) => consulta);
+      .map(({ pacienteId: _pacienteId, createdAt: _createdAt, ...consulta }) => ({
+        ...consulta,
+        corregidaEn: consulta.corregidaEn ?? null,
+        correccion: consulta.correccion ?? null,
+      }));
     const otras: OtraFicha[] = store.pacientes
       .filter((item) => item.tutorId === paciente.tutorId && item.id !== id)
       .sort((a, b) => b.numeroHc - a.numeroHc)
@@ -483,6 +550,8 @@ export function insertHistoria(input: HistoriaInput) {
       id: crypto.randomUUID(),
       pacienteId,
       createdAt: now,
+      corregidaEn: null,
+      correccion: null,
       ...input.consulta,
     });
     return pacienteId;
@@ -496,8 +565,83 @@ export function insertConsulta(pacienteId: string, consulta: ConsultaInput) {
       id: crypto.randomUUID(),
       pacienteId,
       createdAt: new Date().toISOString(),
+      corregidaEn: null,
+      correccion: null,
       ...consulta,
     });
+  });
+}
+
+export function getConsulta(pacienteId: string, consultaId: string) {
+  return withStore(false, (store) => {
+    const consulta = store.consultas.find((item) => item.id === consultaId && item.pacienteId === pacienteId);
+    if (!consulta) return null;
+    const { pacienteId: _pacienteId, createdAt: _createdAt, ...rest } = consulta;
+    return { ...rest, corregidaEn: rest.corregidaEn ?? null, correccion: rest.correccion ?? null };
+  });
+}
+
+export function updateConsulta(
+  pacienteId: string,
+  consultaId: string,
+  consulta: ConsultaInput,
+  correccion: string,
+) {
+  return withStore(true, (store) => {
+    const current = store.consultas.find((item) => item.id === consultaId && item.pacienteId === pacienteId);
+    if (!current) throw new Error("NO_TUTOR");
+    Object.assign(current, consulta, {
+      corregidaEn: new Date().toISOString(),
+      correccion,
+    });
+  });
+}
+
+export function listCitas() {
+  return withStore(false, (store): CitaAntirrabica[] =>
+    store.pacientes
+      .map((paciente) => {
+        const tutor = tutorOf(store, paciente.tutorId);
+        const estado = estadoRabia(paciente.antirrabica, paciente.antirrabicaFecha);
+        return {
+          id: paciente.id,
+          numeroHc: paciente.numeroHc,
+          especie: paciente.especie,
+          nombre: paciente.nombre,
+          tutorNombre: tutor.nombre,
+          contacto: tutor.contacto,
+          domicilio: tutor.domicilio,
+          antirrabica: paciente.antirrabica,
+          antirrabicaFecha: paciente.antirrabicaFecha,
+          estado,
+        };
+      })
+      .filter((item) => item.estado !== "al-dia")
+      .sort((a, b) => a.numeroHc - b.numeroHc),
+  );
+}
+
+export function listAtencionesMes() {
+  return withStore(false, (store) => {
+    const mes = todayAR().slice(0, 7);
+    const hoy = todayAR();
+    return store.consultas
+      .filter((item) => item.fecha.startsWith(mes) && item.fecha <= hoy)
+      .sort((a, b) => a.fecha.localeCompare(b.fecha))
+      .map((item) => {
+        const paciente = store.pacientes.find((row) => row.id === item.pacienteId);
+        const tutor = paciente ? tutorOf(store, paciente.tutorId) : null;
+        return {
+          fecha: item.fecha,
+          numeroHc: paciente?.numeroHc ?? 0,
+          nombre: paciente?.nombre ?? "",
+          tutorNombre: tutor?.nombre ?? "",
+          motivo: item.motivo,
+          profesional: item.profesional,
+          diagnostico: item.diagnostico,
+          tratamiento: item.tratamiento,
+        };
+      });
   });
 }
 

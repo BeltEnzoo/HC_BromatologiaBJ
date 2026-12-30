@@ -1,12 +1,13 @@
 import type { Especie } from "@/lib/types";
-import { labelEspecie } from "@/lib/format";
+import { estadoRabia, labelEspecie, labelRabia } from "@/lib/format";
 
 export function EspecieBadge({ especie }: { especie: Especie }) {
   return <span className={`pill ${especie}`}>{labelEspecie(especie)}</span>;
 }
 
-export function RabiaBadge({ alDia }: { alDia: boolean }) {
-  return <span className={`pill ${alDia ? "" : "warn"}`}>{alDia ? "Antirrábica" : "Sin antirrábica"}</span>;
+export function RabiaBadge({ alDia, fecha }: { alDia: boolean; fecha?: string | null }) {
+  const estado = estadoRabia(alDia, fecha ?? null);
+  return <span className={`pill ${estado === "al-dia" ? "" : "warn"}`}>{labelRabia(estado)}</span>;
 }
 
 export function AyunoBadge({ ayuno }: { ayuno: boolean }) {

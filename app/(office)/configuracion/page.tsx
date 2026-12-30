@@ -26,7 +26,9 @@ export default async function ConfiguracionPage({
       <div className="page-head">
         <div>
           <h1>Configuración</h1>
-          <p className="lede">La app corre en Vercel. Los datos quedan en Neon. No hace falta otro servidor.</p>
+          <p className="lede">
+            Esta pantalla es para dejar la base andando. El trabajo diario se hace en Historias y Estadísticas.
+          </p>
         </div>
       </div>
       <section className="sheet block stack">

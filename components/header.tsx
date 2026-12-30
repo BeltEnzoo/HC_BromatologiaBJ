@@ -14,6 +14,9 @@ export function Header() {
           </span>
         </Link>
         <nav className="nav">
+          <Link href="/">Historias</Link>
+          <Link href="/estadisticas">Estadísticas</Link>
+          <Link href="/antirrabica">Antirrábica</Link>
           <Link href="/pacientes/nuevo">Nueva historia</Link>
           <Link href="/configuracion">Configuración</Link>
           <form action={logout}>

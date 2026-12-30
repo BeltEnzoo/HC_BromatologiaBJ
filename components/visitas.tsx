@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AyunoBadge } from "@/components/badges";
 import { formatDate, formatPeso, formatTemp } from "@/lib/format";
 import type { Consulta } from "@/lib/types";
@@ -12,7 +13,15 @@ function Line({ label, value }: { label: string; value: string | null | undefine
   );
 }
 
-export function Visitas({ consultas }: { consultas: Consulta[] }) {
+export function Visitas({
+  consultas,
+  pacienteId,
+  editable = false,
+}: {
+  consultas: Consulta[];
+  pacienteId?: string;
+  editable?: boolean;
+}) {
   if (consultas.length === 0) {
     return <p className="quiet">Todavía no hay atenciones en esta ficha.</p>;
   }
@@ -25,6 +34,11 @@ export function Visitas({ consultas }: { consultas: Consulta[] }) {
             <time dateTime={consulta.fecha}>{formatDate(consulta.fecha)}</time>
             <strong>{consulta.motivo}</strong>
             <AyunoBadge ayuno={consulta.ayuno} />
+            {editable && pacienteId ? (
+              <Link className="btn btn-line no-print" href={`/pacientes/${pacienteId}/atenciones/${consulta.id}/editar`}>
+                Corregir
+              </Link>
+            ) : null}
           </header>
           <div className="prose">
             <Line label="Profesional" value={consulta.profesional} />
@@ -44,6 +58,12 @@ export function Visitas({ consultas }: { consultas: Consulta[] }) {
             <Line label="Diagnóstico" value={consulta.diagnostico} />
             <Line label="Tratamiento" value={consulta.tratamiento} />
             <Line label="Observaciones" value={consulta.observaciones} />
+            {consulta.correccion ? (
+              <Line
+                label="Corrección"
+                value={`${consulta.correccion}${consulta.corregidaEn ? ` · ${formatDate(consulta.corregidaEn)}` : ""}`}
+              />
+            ) : null}
           </div>
         </article>
       ))}

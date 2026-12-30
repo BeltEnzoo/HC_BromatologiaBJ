@@ -1,4 +1,4 @@
-import type { EdadUnidad, Especie, EstadoReproductivo, Sexo } from "@/lib/types";
+import type { EdadUnidad, Especie, EstadoRabia, EstadoReproductivo, Sexo } from "@/lib/types";
 
 export function orgName() {
   return process.env.ORG_NAME?.trim() || "Dirección de Bromatología";
@@ -54,6 +54,28 @@ export function labelEspecie(especie: Especie) {
 
 export function labelSexo(sexo: Sexo) {
   return sexo === "macho" ? "Macho" : "Hembra";
+}
+
+export function venceAntirrabica(fecha: string) {
+  const [year, month, day] = fecha.slice(0, 10).split("-").map(Number);
+  const next = new Date(Date.UTC(year + 1, month - 1, day));
+  if (next.getUTCMonth() !== month - 1) {
+    return new Date(Date.UTC(year + 1, month, 0)).toISOString().slice(0, 10);
+  }
+  return next.toISOString().slice(0, 10);
+}
+
+export function estadoRabia(antirrabica: boolean, fecha: string | null, hoy = todayAR()): EstadoRabia {
+  if (!antirrabica) return "sin";
+  if (!fecha) return "sin-fecha";
+  return hoy >= venceAntirrabica(fecha) ? "vencida" : "al-dia";
+}
+
+export function labelRabia(estado: EstadoRabia) {
+  if (estado === "al-dia") return "Antirrábica";
+  if (estado === "vencida") return "Antirrábica vencida";
+  if (estado === "sin-fecha") return "Antirrábica sin fecha";
+  return "Sin antirrábica";
 }
 
 export function labelReproductivo(estado: EstadoReproductivo) {

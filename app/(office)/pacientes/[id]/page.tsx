@@ -17,7 +17,7 @@ export default async function FichaPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ creada?: string; guardada?: string; atencion?: string }>;
+  searchParams: Promise<{ creada?: string; guardada?: string; atencion?: string; corregida?: string }>;
 }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
@@ -33,7 +33,9 @@ export default async function FichaPage({
         ? "Cambios guardados."
         : notice.atencion
           ? "Atención registrada."
-          : null;
+          : notice.corregida
+            ? "Atención corregida."
+            : null;
 
     return (
       <>
@@ -44,7 +46,7 @@ export default async function FichaPage({
             <h1>{nombreAnimal(paciente.nombre)}</h1>
             <p className="pills" style={{ marginTop: "0.6rem" }}>
               <EspecieBadge especie={paciente.especie} />
-              <RabiaBadge alDia={paciente.antirrabica} />
+              <RabiaBadge alDia={paciente.antirrabica} fecha={paciente.antirrabicaFecha} />
             </p>
           </div>
           <div className="row-actions">
@@ -65,7 +67,7 @@ export default async function FichaPage({
             </div>
             <div>
               <h2 className="block-title">Atenciones</h2>
-              <Visitas consultas={consultas} />
+              <Visitas consultas={consultas} pacienteId={paciente.id} editable />
             </div>
             <ConsultaForm pacienteId={paciente.id} />
           </section>

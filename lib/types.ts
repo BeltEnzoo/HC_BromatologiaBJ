@@ -57,6 +57,8 @@ export type Consulta = {
   tratamiento: string | null;
   observaciones: string | null;
   profesional: string | null;
+  corregidaEn: string | null;
+  correccion: string | null;
 };
 
 export type PacienteListItem = {
@@ -68,6 +70,7 @@ export type PacienteListItem = {
   edadCantidad: number | null;
   edadUnidad: EdadUnidad | null;
   antirrabica: boolean;
+  antirrabicaFecha: string | null;
   tutorNombre: string;
   contacto: string;
   domicilio: string;
@@ -79,7 +82,52 @@ export type PacienteListItem = {
 export type Stats = {
   total: number;
   sinAntirrabica: number;
+  vencidas: number;
   hoy: number;
+};
+
+export type EstadoRabia = "al-dia" | "vencida" | "sin-fecha" | "sin";
+
+export type CitaAntirrabica = {
+  id: string;
+  numeroHc: number;
+  especie: Especie;
+  nombre: string;
+  tutorNombre: string;
+  contacto: string;
+  domicilio: string;
+  antirrabica: boolean;
+  antirrabicaFecha: string | null;
+  estado: EstadoRabia;
+};
+
+export type Conteo = {
+  etiqueta: string;
+  cantidad: number;
+};
+
+export type Informe = {
+  pacientes: number;
+  caninos: number;
+  felinos: number;
+  machos: number;
+  hembras: number;
+  castrados: number;
+  enteros: number;
+  reproDesconocido: number;
+  conAntirrabica: number;
+  sinAntirrabica: number;
+  antirrabicaVencida: number;
+  antirrabicaSinFecha: number;
+  conAntiparasitarioInterno: number;
+  conAntiparasitarioExterno: number;
+  sinNombre: number;
+  tutores: number;
+  atenciones: number;
+  atencionesHoy: number;
+  atencionesMes: number;
+  atencionesAnio: number;
+  motivos: Conteo[];
 };
 
 export type ActionState = { error: string } | null;

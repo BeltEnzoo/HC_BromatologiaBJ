@@ -2,11 +2,13 @@ import { getSql, isSampleDb } from "@/lib/db";
 import * as sample from "@/lib/sample-db";
 import { schemaStatements } from "@/lib/schema";
 import type {
+  CitaAntirrabica,
   Consulta,
   ConsultaInput,
   Especie,
   EstadoReproductivo,
   HistoriaInput,
+  Informe,
   OtraFicha,
   Paciente,
   PacienteInput,
@@ -16,6 +18,8 @@ import type {
   Tutor,
   TutorNuevo,
 } from "@/lib/types";
+import { MOTIVOS } from "@/lib/constants";
+import { estadoRabia } from "@/lib/format";
 
 const FOLD_FROM = "áàäâéèëêíìïîóòöôúùüûñ";
 const FOLD_TO = "aaaaeeeeiiiioooouuuun";
@@ -128,6 +132,12 @@ export async function getStats(): Promise<Stats> {
       count(*)::int AS total,
       count(*) FILTER (WHERE NOT antirrabica)::int AS sin_antirrabica,
       count(*) FILTER (
+        WHERE antirrabica
+          AND antirrabica_fecha IS NOT NULL
+          AND (antirrabica_fecha + interval '1 year')::date
+            <= (timezone('America/Argentina/Buenos_Aires', now()))::date
+      )::int AS vencidas,
+      count(*) FILTER (
         WHERE EXISTS (
           SELECT 1
           FROM consultas c
@@ -137,11 +147,98 @@ export async function getStats(): Promise<Stats> {
       )::int AS hoy
     FROM pacientes
   `;
-  const row = rows[0] as { total: number; sin_antirrabica: number; hoy: number } | undefined;
+  const row = rows[0] as { total: number; sin_antirrabica: number; vencidas: number; hoy: number } | undefined;
   return {
     total: Number(row?.total ?? 0),
     sinAntirrabica: Number(row?.sin_antirrabica ?? 0),
+    vencidas: Number(row?.vencidas ?? 0),
     hoy: Number(row?.hoy ?? 0),
+  };
+}
+
+function num(value: unknown) {
+  return Number(value ?? 0);
+}
+
+export async function getInforme(): Promise<Informe> {
+  if (isSampleDb()) return sample.getInforme();
+  const sql = getSql();
+  const hoy = `(timezone('America/Argentina/Buenos_Aires', now()))::date`;
+  const pacientes = await sql.query(`
+    SELECT
+      count(*)::int AS pacientes,
+      count(*) FILTER (WHERE especie = 'canino')::int AS caninos,
+      count(*) FILTER (WHERE especie = 'felino')::int AS felinos,
+      count(*) FILTER (WHERE sexo = 'macho')::int AS machos,
+      count(*) FILTER (WHERE sexo = 'hembra')::int AS hembras,
+      count(*) FILTER (WHERE estado_reproductivo = 'castrado')::int AS castrados,
+      count(*) FILTER (WHERE estado_reproductivo = 'entero')::int AS enteros,
+      count(*) FILTER (WHERE estado_reproductivo = 'desconocido')::int AS repro_desconocido,
+      count(*) FILTER (WHERE antirrabica)::int AS con_antirrabica,
+      count(*) FILTER (WHERE NOT antirrabica)::int AS sin_antirrabica,
+      count(*) FILTER (
+        WHERE antirrabica
+          AND antirrabica_fecha IS NOT NULL
+          AND (antirrabica_fecha + interval '1 year')::date <= ${hoy}
+      )::int AS antirrabica_vencida,
+      count(*) FILTER (WHERE antirrabica AND antirrabica_fecha IS NULL)::int AS antirrabica_sin_fecha,
+      count(*) FILTER (WHERE antiparasitario_interno IS NOT NULL)::int AS antiparasitario_interno,
+      count(*) FILTER (WHERE antiparasitario_externo IS NOT NULL)::int AS antiparasitario_externo,
+      count(*) FILTER (WHERE btrim(nombre) = '')::int AS sin_nombre
+    FROM pacientes
+  `);
+  const tutores = await sql.query(`SELECT count(*)::int AS tutores FROM tutores`);
+  const atenciones = await sql.query(`
+    SELECT
+      count(*)::int AS total,
+      count(*) FILTER (WHERE fecha = ${hoy})::int AS hoy,
+      count(*) FILTER (
+        WHERE fecha >= date_trunc('month', ${hoy})::date AND fecha <= ${hoy}
+      )::int AS mes,
+      count(*) FILTER (
+        WHERE fecha >= date_trunc('year', ${hoy})::date AND fecha <= ${hoy}
+      )::int AS anio
+    FROM consultas
+  `);
+  const motivos = await sql.query(`
+    SELECT motivo, count(*)::int AS cantidad
+    FROM consultas
+    GROUP BY motivo
+  `);
+
+  const fila = (pacientes[0] ?? {}) as Record<string, unknown>;
+  const visitas = (atenciones[0] ?? {}) as Record<string, unknown>;
+  const porMotivo = new Map(
+    (motivos as { motivo: string; cantidad: number }[]).map((item) => [item.motivo, Number(item.cantidad)]),
+  );
+
+  return {
+    pacientes: num(fila.pacientes),
+    caninos: num(fila.caninos),
+    felinos: num(fila.felinos),
+    machos: num(fila.machos),
+    hembras: num(fila.hembras),
+    castrados: num(fila.castrados),
+    enteros: num(fila.enteros),
+    reproDesconocido: num(fila.repro_desconocido),
+    conAntirrabica: num(fila.con_antirrabica),
+    sinAntirrabica: num(fila.sin_antirrabica),
+    antirrabicaVencida: num(fila.antirrabica_vencida),
+    antirrabicaSinFecha: num(fila.antirrabica_sin_fecha),
+    conAntiparasitarioInterno: num(fila.antiparasitario_interno),
+    conAntiparasitarioExterno: num(fila.antiparasitario_externo),
+    sinNombre: num(fila.sin_nombre),
+    tutores: num((tutores[0] as { tutores?: number } | undefined)?.tutores),
+    atenciones: num(visitas.total),
+    atencionesHoy: num(visitas.hoy),
+    atencionesMes: num(visitas.mes),
+    atencionesAnio: num(visitas.anio),
+    motivos: [
+      ...MOTIVOS.map((motivo) => ({ etiqueta: motivo, cantidad: porMotivo.get(motivo) ?? 0 })),
+      ...[...porMotivo.entries()]
+        .filter(([motivo]) => !MOTIVOS.includes(motivo as (typeof MOTIVOS)[number]))
+        .map(([motivo, cantidad]) => ({ etiqueta: motivo, cantidad })),
+    ],
   };
 }
 
@@ -149,13 +246,20 @@ export async function listPacientes(filters: {
   q?: string;
   especie?: string;
   antirrabica?: string;
+  completo?: boolean;
 }): Promise<{ items: PacienteListItem[]; truncated: boolean }> {
   if (isSampleDb()) return sample.listPacientes(filters);
   const sql = getSql();
   const query = filters.q?.trim() ?? "";
   const hasQuery = query.length > 0;
   const especie = filters.especie === "canino" || filters.especie === "felino" ? filters.especie : null;
-  const rabies = filters.antirrabica === "si" || filters.antirrabica === "no" ? filters.antirrabica : null;
+  const rabies =
+    filters.antirrabica === "si" ||
+    filters.antirrabica === "no" ||
+    filters.antirrabica === "vencida" ||
+    filters.antirrabica === "citar"
+      ? filters.antirrabica
+      : null;
   const like = hasQuery ? likePattern(query) : "%";
   const exact = hasQuery ? fold(query) : "";
 
@@ -169,6 +273,7 @@ export async function listPacientes(filters: {
       p.edad_cantidad,
       p.edad_unidad,
       p.antirrabica,
+      p.antirrabica_fecha::text,
       t.nombre AS tutor_nombre,
       t.contacto,
       t.domicilio,
@@ -187,8 +292,19 @@ export async function listPacientes(filters: {
     WHERE (${especie}::text IS NULL OR p.especie = ${especie})
       AND (
         ${rabies}::text IS NULL
-        OR (${rabies} = 'si' AND p.antirrabica)
+        OR (${rabies} = 'si' AND p.antirrabica AND p.antirrabica_fecha IS NOT NULL
+          AND (p.antirrabica_fecha + interval '1 year')::date
+            > (timezone('America/Argentina/Buenos_Aires', now()))::date)
         OR (${rabies} = 'no' AND NOT p.antirrabica)
+        OR (${rabies} = 'vencida' AND p.antirrabica AND p.antirrabica_fecha IS NOT NULL
+          AND (p.antirrabica_fecha + interval '1 year')::date
+            <= (timezone('America/Argentina/Buenos_Aires', now()))::date)
+        OR (${rabies} = 'citar' AND (
+          NOT p.antirrabica
+          OR p.antirrabica_fecha IS NULL
+          OR (p.antirrabica_fecha + interval '1 year')::date
+            <= (timezone('America/Argentina/Buenos_Aires', now()))::date
+        ))
       )
       AND (
         ${hasQuery} = false
@@ -202,7 +318,7 @@ export async function listPacientes(filters: {
         OR translate(lower('hc-' || lpad(p.numero_hc::text, 5, '0')), ${FOLD_FROM}, ${FOLD_TO}) = ${exact}
       )
     ORDER BY p.numero_hc DESC
-    LIMIT 81
+    LIMIT ${filters.completo ? 5000 : 81}
   `;
 
   const mapped = rows.map((row) => {
@@ -215,6 +331,7 @@ export async function listPacientes(filters: {
       edad_cantidad: number | string | null;
       edad_unidad: Paciente["edadUnidad"];
       antirrabica: boolean | string;
+      antirrabica_fecha: string | null;
       tutor_nombre: string;
       contacto: string;
       domicilio: string;
@@ -231,6 +348,7 @@ export async function listPacientes(filters: {
       edadCantidad: asNumber(item.edad_cantidad),
       edadUnidad: item.edad_unidad,
       antirrabica: asBool(item.antirrabica),
+      antirrabicaFecha: asDate(item.antirrabica_fecha),
       tutorNombre: item.tutor_nombre,
       contacto: item.contacto,
       domicilio: item.domicilio,
@@ -240,6 +358,7 @@ export async function listPacientes(filters: {
     } satisfies PacienteListItem;
   });
 
+  if (filters.completo) return { items: mapped, truncated: false };
   return { items: mapped.slice(0, 80), truncated: mapped.length > 80 };
 }
 
@@ -291,7 +410,8 @@ export async function getFicha(id: string): Promise<{ paciente: Paciente; consul
       SELECT
         id, fecha::text, motivo, ayuno, anamnesis, peso_kg, temperatura,
         frecuencia_cardiaca, frecuencia_respiratoria, mucosas, hidratacion,
-        diagnostico, tratamiento, observaciones, profesional
+        diagnostico, tratamiento, observaciones, profesional,
+        corregida_en::text, correccion
       FROM consultas
       WHERE paciente_id = ${id}::uuid
       ORDER BY fecha DESC, created_at DESC
@@ -321,6 +441,8 @@ export async function getFicha(id: string): Promise<{ paciente: Paciente; consul
       tratamiento: string | null;
       observaciones: string | null;
       profesional: string | null;
+      corregida_en: string | null;
+      correccion: string | null;
     };
     return {
       id: consulta.id,
@@ -338,6 +460,8 @@ export async function getFicha(id: string): Promise<{ paciente: Paciente; consul
       tratamiento: asString(consulta.tratamiento),
       observaciones: asString(consulta.observaciones),
       profesional: asString(consulta.profesional),
+      corregidaEn: asString(consulta.corregida_en),
+      correccion: asString(consulta.correccion),
     } satisfies Consulta;
   });
 
@@ -522,6 +646,186 @@ export async function updateFicha(pacienteId: string, tutor: TutorNuevo, pacient
       WHERE id = ${pacienteId}::uuid
     `,
   ]);
+}
+
+export async function listCitas(): Promise<CitaAntirrabica[]> {
+  if (isSampleDb()) return sample.listCitas();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT
+      p.id, p.numero_hc, p.especie, p.nombre, p.antirrabica, p.antirrabica_fecha::text,
+      t.nombre AS tutor_nombre, t.contacto, t.domicilio
+    FROM pacientes p
+    JOIN tutores t ON t.id = p.tutor_id
+    WHERE NOT p.antirrabica
+      OR p.antirrabica_fecha IS NULL
+      OR (p.antirrabica_fecha + interval '1 year')::date
+        <= (timezone('America/Argentina/Buenos_Aires', now()))::date
+    ORDER BY p.numero_hc
+  `;
+  return rows.map((row) => {
+    const item = row as {
+      id: string;
+      numero_hc: number | string;
+      especie: Especie;
+      nombre: string;
+      antirrabica: boolean | string;
+      antirrabica_fecha: string | null;
+      tutor_nombre: string;
+      contacto: string;
+      domicilio: string;
+    };
+    const antirrabica = asBool(item.antirrabica);
+    const fecha = asDate(item.antirrabica_fecha);
+    return {
+      id: item.id,
+      numeroHc: Number(item.numero_hc),
+      especie: item.especie,
+      nombre: item.nombre ?? "",
+      tutorNombre: item.tutor_nombre,
+      contacto: item.contacto,
+      domicilio: item.domicilio,
+      antirrabica,
+      antirrabicaFecha: fecha,
+      estado: estadoRabia(antirrabica, fecha),
+    };
+  });
+}
+
+export async function getConsulta(pacienteId: string, consultaId: string): Promise<Consulta | null> {
+  if (isSampleDb()) return sample.getConsulta(pacienteId, consultaId);
+  const sql = getSql();
+  const rows = await sql`
+    SELECT
+      id, fecha::text, motivo, ayuno, anamnesis, peso_kg, temperatura,
+      frecuencia_cardiaca, frecuencia_respiratoria, mucosas, hidratacion,
+      diagnostico, tratamiento, observaciones, profesional,
+      corregida_en::text, correccion
+    FROM consultas
+    WHERE id = ${consultaId}::uuid AND paciente_id = ${pacienteId}::uuid
+  `;
+  const consulta = rows[0] as
+    | {
+        id: string;
+        fecha: string;
+        motivo: string;
+        ayuno: boolean | string;
+        anamnesis: string | null;
+        peso_kg: number | string | null;
+        temperatura: number | string | null;
+        frecuencia_cardiaca: number | string | null;
+        frecuencia_respiratoria: number | string | null;
+        mucosas: string | null;
+        hidratacion: string | null;
+        diagnostico: string | null;
+        tratamiento: string | null;
+        observaciones: string | null;
+        profesional: string | null;
+        corregida_en: string | null;
+        correccion: string | null;
+      }
+    | undefined;
+  if (!consulta) return null;
+  return {
+    id: consulta.id,
+    fecha: asDate(consulta.fecha) ?? "",
+    motivo: consulta.motivo,
+    ayuno: asBool(consulta.ayuno),
+    anamnesis: asString(consulta.anamnesis),
+    pesoKg: asNumber(consulta.peso_kg),
+    temperatura: asNumber(consulta.temperatura),
+    frecuenciaCardiaca: asNumber(consulta.frecuencia_cardiaca),
+    frecuenciaRespiratoria: asNumber(consulta.frecuencia_respiratoria),
+    mucosas: asString(consulta.mucosas),
+    hidratacion: asString(consulta.hidratacion),
+    diagnostico: asString(consulta.diagnostico),
+    tratamiento: asString(consulta.tratamiento),
+    observaciones: asString(consulta.observaciones),
+    profesional: asString(consulta.profesional),
+    corregidaEn: asString(consulta.corregida_en),
+    correccion: asString(consulta.correccion),
+  };
+}
+
+export async function updateConsulta(
+  pacienteId: string,
+  consultaId: string,
+  consulta: ConsultaInput,
+  correccion: string,
+) {
+  if (isSampleDb()) return sample.updateConsulta(pacienteId, consultaId, consulta, correccion);
+  const sql = getSql();
+  const rows = await sql`
+    UPDATE consultas
+    SET fecha = ${consulta.fecha}::date,
+        motivo = ${consulta.motivo}::text,
+        ayuno = ${consulta.ayuno}::boolean,
+        anamnesis = ${consulta.anamnesis}::text,
+        peso_kg = ${consulta.pesoKg}::numeric,
+        temperatura = ${consulta.temperatura}::numeric,
+        frecuencia_cardiaca = ${consulta.frecuenciaCardiaca}::int,
+        frecuencia_respiratoria = ${consulta.frecuenciaRespiratoria}::int,
+        mucosas = ${consulta.mucosas}::text,
+        hidratacion = ${consulta.hidratacion}::text,
+        diagnostico = ${consulta.diagnostico}::text,
+        tratamiento = ${consulta.tratamiento}::text,
+        observaciones = ${consulta.observaciones}::text,
+        profesional = ${consulta.profesional}::text,
+        corregida_en = now(),
+        correccion = ${correccion}::text
+    WHERE id = ${consultaId}::uuid AND paciente_id = ${pacienteId}::uuid
+    RETURNING id
+  `;
+  if (!rows[0]) throw new Error("NO_TUTOR");
+}
+
+export async function listAtencionesMes(): Promise<
+  {
+    fecha: string;
+    numeroHc: number;
+    nombre: string;
+    tutorNombre: string;
+    motivo: string;
+    profesional: string | null;
+    diagnostico: string | null;
+    tratamiento: string | null;
+  }[]
+> {
+  if (isSampleDb()) return sample.listAtencionesMes();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT
+      c.fecha::text, p.numero_hc, p.nombre, t.nombre AS tutor_nombre,
+      c.motivo, c.profesional, c.diagnostico, c.tratamiento
+    FROM consultas c
+    JOIN pacientes p ON p.id = c.paciente_id
+    JOIN tutores t ON t.id = p.tutor_id
+    WHERE c.fecha >= date_trunc('month', (timezone('America/Argentina/Buenos_Aires', now()))::date)::date
+      AND c.fecha <= (timezone('America/Argentina/Buenos_Aires', now()))::date
+    ORDER BY c.fecha, p.numero_hc
+  `;
+  return rows.map((row) => {
+    const item = row as {
+      fecha: string;
+      numero_hc: number | string;
+      nombre: string;
+      tutor_nombre: string;
+      motivo: string;
+      profesional: string | null;
+      diagnostico: string | null;
+      tratamiento: string | null;
+    };
+    return {
+      fecha: asDate(item.fecha) ?? "",
+      numeroHc: Number(item.numero_hc),
+      nombre: item.nombre ?? "",
+      tutorNombre: item.tutor_nombre,
+      motivo: item.motivo,
+      profesional: asString(item.profesional),
+      diagnostico: asString(item.diagnostico),
+      tratamiento: asString(item.tratamiento),
+    };
+  });
 }
 
 export async function applySchema() {

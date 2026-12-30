@@ -8,11 +8,19 @@ import {
   insertConsulta,
   insertHistoria,
   searchTutores,
+  updateConsulta,
   updateFicha,
 } from "@/lib/queries";
 import { assertSession } from "@/lib/session";
 import type { ActionState, Tutor } from "@/lib/types";
-import { parseConsulta, parseFicha, parseHistoria, parsePacienteId } from "@/lib/validators";
+import {
+  parseConsulta,
+  parseConsultaId,
+  parseCorreccion,
+  parseFicha,
+  parseHistoria,
+  parsePacienteId,
+} from "@/lib/validators";
 
 export async function buscarTutores(query: string): Promise<Tutor[]> {
   await assertSession();
@@ -63,6 +71,22 @@ export async function registrarAtencion(_prev: ActionState, formData: FormData):
     return { error: dbErrorMessage(error) };
   }
   redirect(`/pacientes/${id}?atencion=1`);
+}
+
+export async function corregirAtencion(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await assertSession();
+  const pacienteId = parsePacienteId(formData);
+  const consultaId = parseConsultaId(formData);
+  if (!pacienteId || !consultaId) return { error: "No encontré la atención." };
+  const parsed = parseCorreccion(formData);
+  if (!parsed.ok) return { error: parsed.error };
+
+  try {
+    await updateConsulta(pacienteId, consultaId, parsed.data, parsed.correccion);
+  } catch (error) {
+    return { error: dbErrorMessage(error) };
+  }
+  redirect(`/pacientes/${pacienteId}?corregida=1`);
 }
 
 export async function restaurarMuestra(): Promise<void> {

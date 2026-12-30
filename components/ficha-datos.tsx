@@ -1,4 +1,4 @@
-import { formatDate, formatEdad, formatPeso, labelEspecie, labelReproductivo, labelSexo } from "@/lib/format";
+import { formatDate, formatEdad, formatPeso, labelEspecie, labelReproductivo, labelSexo, venceAntirrabica } from "@/lib/format";
 import type { Paciente } from "@/lib/types";
 
 function antiparasitario(producto: string | null, fecha: string | null) {
@@ -28,6 +28,9 @@ export function FichaDatos({ paciente }: { paciente: Paciente }) {
       <dd>
         {paciente.antirrabica ? "Sí" : "No"}
         {paciente.antirrabicaFecha ? ` · ${formatDate(paciente.antirrabicaFecha)}` : ""}
+        {paciente.antirrabica && paciente.antirrabicaFecha
+          ? ` · vence ${formatDate(venceAntirrabica(paciente.antirrabicaFecha))}`
+          : ""}
       </dd>
       <dt>Antiparasitario interno</dt>
       <dd>{antiparasitario(paciente.antiparasitarioInterno, paciente.antiparasitarioInternoFecha)}</dd>

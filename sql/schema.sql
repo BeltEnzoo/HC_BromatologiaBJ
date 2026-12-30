@@ -56,8 +56,13 @@ CREATE TABLE IF NOT EXISTS consultas (
   tratamiento text,
   observaciones text,
   profesional text,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  corregida_en timestamptz,
+  correccion text
 );
+
+ALTER TABLE consultas ADD COLUMN IF NOT EXISTS corregida_en timestamptz;
+ALTER TABLE consultas ADD COLUMN IF NOT EXISTS correccion text;
 
 CREATE INDEX IF NOT EXISTS consultas_paciente_idx ON consultas (paciente_id, fecha DESC);
 CREATE INDEX IF NOT EXISTS pacientes_tutor_idx ON pacientes (tutor_id);

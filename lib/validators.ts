@@ -285,6 +285,21 @@ export function parseFicha(form: FormData): { ok: true; data: { paciente: Pacien
   return { ok: true, data: { paciente, tutor } };
 }
 
+export function parseCorreccion(form: FormData): { ok: true; data: ConsultaInput; correccion: string } | { ok: false; error: string } {
+  const parsed = parseConsulta(form);
+  if (!parsed.ok) return parsed;
+  const correccion = text(form, "correccion");
+  if (correccion.length < 4) return { ok: false, error: "Escribí por qué se corrige la atención." };
+  if (correccion.length > 400) return { ok: false, error: "El motivo de la corrección es demasiado largo." };
+  return { ok: true, data: parsed.data, correccion };
+}
+
+export function parseConsultaId(form: FormData) {
+  const id = text(form, "consulta_id");
+  if (!UUID_RE.test(id)) return null;
+  return id;
+}
+
 export function parsePacienteId(form: FormData) {
   const id = text(form, "paciente_id");
   if (!UUID_RE.test(id)) return null;

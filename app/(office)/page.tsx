@@ -31,7 +31,7 @@ export default async function HomePage({
           </Link>
         </div>
 
-        <section className="sheet stats">
+        <section className="sheet stats stats-4">
           <article className="stat">
             <strong>{stats.total}</strong>
             <span>Historias</span>
@@ -39,6 +39,10 @@ export default async function HomePage({
           <article className={`stat ${stats.sinAntirrabica ? "warn" : ""}`}>
             <strong>{stats.sinAntirrabica}</strong>
             <span>Sin antirrábica</span>
+          </article>
+          <article className={`stat ${stats.vencidas ? "warn" : ""}`}>
+            <strong>{stats.vencidas}</strong>
+            <span>Antirrábica vencida</span>
           </article>
           <article className="stat">
             <strong>{stats.hoy}</strong>
@@ -60,8 +64,10 @@ export default async function HomePage({
           </select>
           <select name="antirrabica" defaultValue={filters.antirrabica ?? ""} aria-label="Antirrábica">
             <option value="">Antirrábica</option>
-            <option value="si">Con antirrábica</option>
+            <option value="si">Antirrábica al día</option>
             <option value="no">Sin antirrábica</option>
+            <option value="vencida">Antirrábica vencida</option>
+            <option value="citar">Para citar</option>
           </select>
           <button className="btn btn-primary" type="submit">
             Buscar
@@ -113,7 +119,7 @@ export default async function HomePage({
                 <span>
                   <span className="pills">
                     <EspecieBadge especie={item.especie} />
-                    <RabiaBadge alDia={item.antirrabica} />
+                    <RabiaBadge alDia={item.antirrabica} fecha={item.antirrabicaFecha} />
                     {item.ultimoAyuno ? <AyunoBadge ayuno /> : null}
                   </span>
                   <p className="meta">
